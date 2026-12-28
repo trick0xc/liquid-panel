@@ -79,7 +79,7 @@ object Wall {
         return out
     }
 
-    private fun blur(bitmap: Bitmap, radius: Int): Bitmap {
+    fun blur(bitmap: Bitmap, radius: Int): Bitmap {
         val w = bitmap.width
         val h = bitmap.height
         val a = IntArray(w * h)

@@ -10,12 +10,14 @@ Módulo Xposed em Kotlin que deixa a One UI 5.1 em vidro líquido: painel rápid
 ## O que muda
 
 - **Painel rápido:** fundo transparente com desfoque leve. Atalhos, botões e barra de brilho viram vidro, com refração feita em shader (AGSL).
+- **Notificações e volume:** cartões e barra de volume de vidro. Na tela de bloqueio o vidro das notificações desliga, para não refletir a última tela aberta.
 - **Barra de status:** bateria em anel com o número no meio, Wi-Fi e sinal na cor da paleta do sistema.
 - **Relógio:** pílula em volta da hora e segundos, cada um com sua opção. Com os segundos ligados, o contorno dá uma volta por minuto.
 - **Ocultar ícones:** relógio, bateria, Wi-Fi, avião, alarme e outros, sem reiniciar.
 - **One UI Home:** pastas, pesquisa e dock de vidro, e gaveta de apps sem desfocar o papel de parede.
 - **Configurações:** visual inspirado no iOS, com título grande, busca no topo e cartões de vidro. Só no modo escuro.
 - **MT Manager:** papel de parede no fundo e ícones em verde.
+- **Dois toques para apagar a tela:** quando usado com o [Liquid Launcher](https://github.com/trick0xc/liquid-launcher).
 - **Animação de rolagem:** 15 efeitos em qualquer app com ListView, GridView ou RecyclerView.
 
 ## Instalar

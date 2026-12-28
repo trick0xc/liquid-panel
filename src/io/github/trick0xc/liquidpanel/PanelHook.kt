@@ -5,6 +5,7 @@ import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Point
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
 import android.graphics.drawable.ShapeDrawable
@@ -12,9 +13,16 @@ import android.graphics.drawable.shapes.RoundRectShape
 import android.view.View
 import android.widget.ImageView
 import android.widget.ProgressBar
+import java.util.WeakHashMap
+import java.util.concurrent.Executors
+import java.util.function.Supplier
 
 object PanelHook {
     private const val UI = "com.android.systemui"
+    private val cards = WeakHashMap<View, Glass>()
+    private var locked = false
+    private var shots = 0
+    private val worker = Executors.newSingleThreadExecutor()
 
     fun install(loader: ClassLoader) {
         step("fundo") { background(loader.find("$UI.blur.SecQpBlurCaptureUtils")) }
@@ -39,6 +47,15 @@ object PanelHook {
                 )
             })
         }
+        step("privacidade") {
+            loader.find("$UI.blur.SecQpBlurController").hook("onStateChanged", after {
+                locked = it.args[0] != 0
+                shots++
+                Backdrop.clear()
+            })
+        }
+        step("notificações") { notifications(loader.find("$UI.statusbar.notification.row.NotificationBackgroundView")) }
+        step("volume") { volume(loader.find("$UI.volume.util.BlurEffect")) }
         step("brilho") {
             val c = loader.find("$UI.settings.brightness.BrightnessSliderView")
             val h = after { slider(it.thisObject as View) }
@@ -60,29 +77,53 @@ object PanelHook {
             val raw = it.args[0] as? Bitmap ?: return@before
             val context = it.thisObject.field<Context>("mContext")
             Hook.readPrefs()
-            val soft = if (raw.config == Bitmap.Config.HARDWARE) raw.copy(Bitmap.Config.ARGB_8888, false) else raw
-            val width = minOf(soft.width, if (soft.width < soft.height) 216 else 480)
-            val small = Bitmap.createScaledBitmap(soft, width, maxOf(1, soft.height * width / soft.width), true)
-            var blurred = small
-            if (Cfg.blur > 0) {
-                val filter = it.thisObject.field<Any>("mBlurFilter")
-                filter.call<Any?>("setBlurRadius", Cfg.blur.toFloat())
-                filter.call<Any?>("setProportionalSaturation", 0.2f)
-                filter.call<Any?>("setCurveLevel", 0f)
-                filter.call<Any?>("setCurveMinX", 0f)
-                filter.call<Any?>("setCurveMaxX", 255f)
-                filter.call<Any?>("setCurveMinY", 0f)
-                filter.call<Any?>("setCurveMaxY", 255f)
-                blurred = filter.call<Bitmap?>("applyToBitmap", small) ?: return@before
-                if (blurred.config == Bitmap.Config.HARDWARE) blurred = blurred.copy(Bitmap.Config.ARGB_8888, false)
-            }
-            val night = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-            Backdrop.tone(Backdrop.luminance(small), night, Cfg.dim)
+            val view = it.thisObject.field<View?>("mPanelBlurView") ?: return@before
             val real = Point().also { p -> context.display!!.getRealSize(p) }
+            val dark = night(context)
+            val ticket = ++shots
             Backdrop.set(raw, real.x, real.y)
-            it.result = Backdrop.toned(blurred)
+            it.result = raw
+            worker.execute {
+                val soft = if (raw.config == Bitmap.Config.HARDWARE) raw.copy(Bitmap.Config.ARGB_8888, false) else raw
+                val width = minOf(soft.width, if (soft.width < soft.height) 216 else 480)
+                val small = Bitmap.createScaledBitmap(soft, width, maxOf(1, soft.height * width / soft.width), true).copy(Bitmap.Config.ARGB_8888, true)
+                val light = Backdrop.luminance(small)
+                if (Cfg.blur > 0) Wall.blur(small, maxOf(1, Math.round(Cfg.blur * 0.3f)))
+                view.post {
+                    if (ticket != shots || view.background == null) return@post
+                    Backdrop.tone(light, dark, Cfg.dim)
+                    Backdrop.soft = Backdrop.shader(small, real.x, real.y)
+                    Backdrop.generation++
+                    view.background = BitmapDrawable(view.resources, Backdrop.toned(small))
+                }
+            }
         })
     }
+
+    private fun notifications(c: Class<*>) = c.hook("draw", before {
+        if (it.args.size != 2 || it.args[1] == null || Backdrop.soft == null || locked) return@before
+        val view = it.thisObject as View
+        if (view.field<Boolean>("mIsPinned") || !night(view.context)) return@before
+        val glass = cards.getOrPut(view) { Glass(-1, 0f, 0x26000000, true).apply { callback = view } }
+        val radii = view.field<FloatArray>("mCornerRadii")
+        glass.topRadius = radii[0]
+        glass.bottomRadius = radii[4]
+        it.args[1] = glass
+    })
+
+    private fun volume(c: Class<*>) = c.hook("setCapturedBlur", before {
+        val view = it.args[0] as? ImageView ?: return@before
+        if (it.thisObject.call<Boolean>("isBlurDisabled")) return@before
+        val area = (it.args[1] as Supplier<*>).get() as IntArray
+        val shot = it.thisObject.call<Bitmap?>("makeBitmap", view, area) ?: return@before
+        view.background = Glass(-1, -1f, 0x33101312, false, Backdrop.shader(shot, view.width, view.height))
+        view.foreground?.alpha = 0
+        view.visibility = View.VISIBLE
+        it.result = null
+    })
+
+    private fun night(context: Context) =
+        context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
 
     private fun slider(view: View) {
         val bar = view.field<ProgressBar?>("mSlider") ?: return

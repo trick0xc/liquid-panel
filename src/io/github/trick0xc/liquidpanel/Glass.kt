@@ -1,6 +1,7 @@
 package io.github.trick0xc.liquidpanel
 
 import android.content.res.ColorStateList
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
@@ -8,6 +9,7 @@ import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.RuntimeShader
 import android.graphics.drawable.Drawable
+import android.os.SystemClock
 import android.util.Log
 import android.view.View
 import android.widget.ProgressBar
@@ -16,9 +18,10 @@ import java.util.WeakHashMap
 
 class Glass(
     private val size: Int,
-    private val radius: Float,
+    radius: Float,
     private var tint: Int,
-    private val frosted: Boolean = false
+    private val frosted: Boolean = false,
+    private val local: BitmapShader? = null
 ) : Drawable() {
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -26,6 +29,9 @@ class Glass(
     private var drawnX = 0
     private var drawnY = 0
     private var drawnGeneration = -1
+    private var drawnAt = 0L
+    var bottomRadius = -1f
+    var topRadius = radius
 
     init {
         all.add(this)
@@ -45,7 +51,10 @@ class Glass(
         val view = host() ?: return
         if (!view.isShown) return
         locate(view)
-        if (at[0] != drawnX || at[1] != drawnY || drawnGeneration != Backdrop.generation) view.invalidate()
+        if (drawnGeneration != Backdrop.generation) view.invalidate()
+        else if (at[0] != drawnX || at[1] != drawnY) {
+            if (SystemClock.uptimeMillis() - drawnAt >= 12) view.invalidate() else view.rootView.postInvalidateOnAnimation()
+        }
     }
 
     override fun draw(canvas: Canvas) {
@@ -53,13 +62,17 @@ class Glass(
         val h = bounds.height().toFloat()
         if (w <= 0 || h <= 0) return
         val short = minOf(w, h)
-        val r = if (radius < 0) short / 2f else minOf(radius, short / 2f)
+        val r = if (topRadius < 0) short / 2f else minOf(topRadius, short / 2f)
+        val below = if (bottomRadius < 0) r else minOf(bottomRadius, short / 2f)
         val view = host()
-        val source = if (frosted) Backdrop.soft ?: Backdrop.sharp else Backdrop.sharp
+        val source = local ?: if (frosted) Backdrop.soft ?: Backdrop.sharp else Backdrop.sharp
         if (!broken && source != null && view != null && canvas.isHardwareAccelerated) {
             try {
-                track(view)
-                locate(view)
+                if (local == null) {
+                    track(view)
+                    locate(view)
+                }
+                drawnAt = SystemClock.uptimeMillis()
                 drawnX = at[0]
                 drawnY = at[1]
                 drawnGeneration = Backdrop.generation
@@ -67,7 +80,7 @@ class Glass(
                 s.setInputShader("bg", source)
                 s.setFloatUniform("size", w, h)
                 s.setFloatUniform("origin", at[0].toFloat(), at[1].toFloat())
-                s.setFloatUniform("radius", r)
+                s.setFloatUniform("radius", r, below)
                 s.setFloatUniform("bevel", minOf(short * 0.38f, 60f))
                 s.setFloatUniform("refr", minOf(short * 0.75f, 95f) * Cfg.refraction / 100f)
                 s.setFloatUniform("tone", Backdrop.mul, Backdrop.add)
@@ -148,12 +161,13 @@ class Glass(
 uniform shader bg;
 uniform float2 size;
 uniform float2 origin;
-uniform float radius;
+uniform float2 radius;
 uniform float bevel;
 uniform float refr;
 uniform float2 tone;
 layout(color) uniform half4 tint;
-float sd(float2 p, float2 b, float r) {
+float sd(float2 p, float2 b, float2 e) {
+  float r = p.y < 0.0 ? e.x : e.y;
   float2 q = abs(p) - b + r;
   return min(max(q.x, q.y), 0.0) + length(max(q, float2(0.0))) - r;
 }
@@ -164,6 +178,12 @@ half4 main(float2 p) {
   float d = sd(q, b, radius);
   float a = clamp(0.5 - d, 0.0, 1.0);
   if (a <= 0.0) return half4(0.0);
+  if (d < -bevel) {
+    float3 core = float3(bg.eval(p + origin - q * 0.05).rgb);
+    float w = dot(core, float3(0.2126, 0.7152, 0.0722));
+    core = mix(float3(w), core, 1.30) * tone.x + tone.y;
+    return half4(half3(clamp(mix(core, float3(tint.rgb), float(tint.a)), 0.0, 1.0)), 1.0);
+  }
   float2 g = float2(sd(q + float2(1.0, 0.0), b, radius) - sd(q - float2(1.0, 0.0), b, radius),
                     sd(q + float2(0.0, 1.0), b, radius) - sd(q - float2(0.0, 1.0), b, radius));
   float2 n = g / max(length(g), 0.0001);

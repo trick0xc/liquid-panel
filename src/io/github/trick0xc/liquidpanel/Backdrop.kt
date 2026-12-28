@@ -25,6 +25,13 @@ object Backdrop {
         generation++
     }
 
+    fun clear() {
+        sharp = null
+        mid = null
+        soft = null
+        generation++
+    }
+
     fun shader(bitmap: Bitmap, width: Int, height: Int) =
         BitmapShader(bitmap, Shader.TileMode.MIRROR, Shader.TileMode.MIRROR).apply {
             filterMode = BitmapShader.FILTER_MODE_LINEAR

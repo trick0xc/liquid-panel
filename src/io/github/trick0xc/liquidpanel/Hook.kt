@@ -54,6 +54,7 @@ class Hook : IXposedHookLoadPackage {
                 PanelHook.install(loader)
                 StatusHook.install(loader)
                 ClockHook.install(loader)
+                LockHook.install(loader)
                 return
             }
             "com.sec.android.app.launcher" -> {
