@@ -1,0 +1,1 @@
+<resources><string-array name="scope"><item>com.android.systemui</item><item>com.sec.android.app.launcher</item><item>com.android.settings</item><item>bin.mt.plus</item><item>bin.mt.plus.canary</item></string-array></resources>

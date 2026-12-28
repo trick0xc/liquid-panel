@@ -1,0 +1,4 @@
+-dontobfuscate
+-keep class io.github.trick0xc.liquidpanel.Hook { *; }
+-keep class io.github.trick0xc.liquidpanel.SettingsActivity { *; }
+-dontwarn **
